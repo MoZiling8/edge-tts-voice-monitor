@@ -6,7 +6,7 @@ import { join, resolve, sep } from 'node:path';
 import type { Context } from '../../../../core/context.ts';
 import {
   apiBase, authHeaders, audioFrom, CLOUD_VOICE, designSample, ensureBreeze, ensureDefaultVoice as ensureDefaultVoiceCore,
-  esc, healthy, isLoopback, type Library, looksWav, loudenWav, normalize, normalizeWav, pcmToWav, PLUGIN_ROOT, type Resolved,
+  esc, healthy, isLoopback, prefersEdge, edgeVoice, edgeBase, edgeReachable, breezeState, type Library, looksWav, loudenWav, normalize, normalizeWav, pcmToWav, PLUGIN_ROOT, type Resolved,
   saveVoice, speakFile, stamp, synth, type Target, targetOf, VOICE_NAME, type VoiceRow,
 } from '../../shared.ts';
 
@@ -103,7 +103,7 @@ async function libraryView(ctx: Context, cfg: Resolved, signal?: AbortSignal): P
         ? { list: true, design: true, clone: true, delete: true, add: false }
         : { list: true, design: false, clone: found !== null, delete: found !== null, add: false },
       voices,
-      note: breeze
+      note: prefersEdge(cfg) ? "默认 Edge 晓晓。以下是本地备用音色库。" : breeze
         ? (online ? 'Breeze 已就绪。' : (cfg.breezeAutoStart ? 'Breeze 还没起，生成时会自动拉起；也可以点“测试连接”手动启动。' : 'Breeze 还没起，自动启动已关闭。'))
         : (online ? '本机 OpenAI 兼容服务已连通。' : '本机 OpenAI 兼容服务连不上，检查地址和服务状态。') +
           (found === null ? ' 这个服务没有 /v1/voices 接口，音色 id 直接填服务里已有的。' : ''),
@@ -233,9 +233,11 @@ export function apply(ctx: Context) {
           return {status:'error', error:'需要本人明确指定 Edge。'};
         if (requested === '本地' && (cfg.engine !== 'local' || cfg.localMode !== 'breeze' || !isLoopback(cfg.baseUrl)))
           return {status:'error', error:'本机 Breeze 未配置，未发送。'};
-        if (!edge && cfg.localMode === 'breeze' && cfg.engine === 'local' && /Neural$/i.test(args.voice || ''))
+        if (!edge && !(prefersEdge(cfg) && args.voice === edgeVoice) && cfg.localMode === 'breeze' && cfg.engine === 'local' && /Neural$/i.test(args.voice || ''))
           return { status:'error', error:'这是联网音色，本机 Breeze 不支持。需要本人指定用 Edge 发送。' };
-        const output = edge ? await edgeSpeech(text, signal) : await synth(ctx, cfg, text, args.voice, signal);
+        const output = await synth(ctx,cfg,text,edge ? undefined : args.voice,signal,
+          requested === '本地' ? 'local' : edge ? 'edge' : 'auto');
+        signal.throwIfAborted();
         const { bytes, started, voice, target } = output;
         const generated = Date.now();
         ctx.signal.throwIfAborted();
@@ -753,6 +755,11 @@ focusVoiceGen();
 
   ctx.web.api('/plugins/voice/speak/test', async (_req, res) => {
     const cfg = await readCfg();
+    if (prefersEdge(cfg)) {
+      const online = await edgeReachable();
+      sendJson(res,200,{ok:true,engine:'cloud',model:'Edge TTS',online,baseUrl:edgeBase,voice:edgeVoice,breezeStatus:await breezeState(cfg)});
+      return;
+    }
     if (cfg.engine === 'local') {
       if (cfg.localMode === 'breeze') {
         const up = cfg.breezeAutoStart
@@ -801,7 +808,7 @@ focusVoiceGen();
       const text = (String(body?.text ?? '').trim() || '你好，这是一段用来试听音色的示例文本。').slice(0, 200);
       const limit = Math.min(cfg.maxChars, 200);
       if (Array.from(text).length > limit) throw new Error(`试听文本最多 ${limit} 字。`);
-      const out = await synth(ctx, cfg, text, name, signal);
+      const out = await synth(ctx, cfg, text, name, signal, 'local');
       await mkdir(ROOT, { recursive: true });
       const file = join(ROOT, `preview-${createHash('sha1').update(name).digest('hex').slice(0, 12)}.wav`);
       await writeFile(file, out.bytes);
@@ -905,19 +912,4 @@ focusVoiceGen();
   });
 
   ctx.logger.info('说话子插件已加载：音色库 + TTS + QQ 语音');
-}
-
-
-async function edgeSpeech(text: string, signal: AbortSignal) {
-  const voice = 'zh-CN-XiaoxiaoNeural';
-  const res = await fetch('http://127.0.0.1:5050/v1/audio/speech', {
-    method:'POST', redirect:'error', signal:AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({model:'tts-1',input:text,voice,response_format:'wav'}),
-  });
-  if (!res.ok) throw Error('Edge 语音接口返回 HTTP ' + res.status);
-  const bytes = Buffer.from(await res.arrayBuffer());
-  if (!looksWav(bytes) || bytes.toString('ascii',8,12)!=='WAVE' || bytes.indexOf('data',12)<0)
-    throw Error('Edge 未返回有效 WAV，未发送。');
-  return {bytes:normalizeWav(bytes),started:false,voice,target:{kind:'cloud',name:'Edge TTS'}};
 }
