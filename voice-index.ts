@@ -8,7 +8,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Context } from '../../core/context.ts';
 import {
-  apiBase, authHeaders, breezeState, BREEZE_BINARY, BREEZE_ROOT, DATA_ROOT, DEFAULTS, ensureBreeze,
+  apiBase, authHeaders, breezeState, prefersEdge, edgeBase, edgeVoice, edgeReachable, BREEZE_BINARY, BREEZE_ROOT, DATA_ROOT, DEFAULTS, ensureBreeze,
   ensureDefaultVoice as ensureDefaultVoiceCore, esc, healthy, HIVE_VOICES, isInside,
   isLoopback, normalize, PLUGIN_ROOT, rootBase, runProcess, stopBreeze, synth, targetOf, verifyFileSha256,
   type Cfg, type Resolved,
@@ -54,6 +54,7 @@ export function apply(ctx: Context) {
     async run() {
       const cfg = await readCfg();
       const info = modelInfo(cfg);
+      const primary = prefersEdge(cfg) ? edgeReachable() : undefined;
       let online = false;
       let state: Awaited<ReturnType<typeof breezeState>> | undefined;
       if (cfg.engine === 'local') {
@@ -78,17 +79,19 @@ export function apply(ctx: Context) {
           online = false;
         }
       }
+      const edgeOnline = await primary;
       return {
-        status: state ?? (online ? 'ready' : 'stopped'),
-        engine: cfg.engine,
-        model: info.model,
-        endpoint: info.endpoint,
-        defaultVoice: cfg.engine === 'local' ? cfg.voice : cfg.cloudVoice,
+        ...(primary ? {edgeFirst:true, edgeOnline, breezeStatus:state, fallbackVoice:cfg.voice} : {}),
+        status: edgeOnline ? 'ready' : state ?? (online ? 'ready' : 'stopped'),
+        engine: primary ? 'cloud' : cfg.engine,
+        model: primary ? 'Edge TTS' : info.model,
+        endpoint: primary ? edgeBase : info.endpoint,
+        defaultVoice: primary ? edgeVoice : cfg.engine === 'local' ? cfg.voice : cfg.cloudVoice,
         children: {
           speak: ctx.tools.list().some((t: any) => t?.function?.name === 'say_out_loud'),
           sing: ctx.tools.list().some((t: any) => t?.function?.name === 'voice_sing'),
         },
-        note: cfg.engine === 'local'
+        note: primary ? (edgeOnline ? 'Edge 接口可连接，未实测合成。Breeze 按需备用。' : 'Edge 接口未确认可用，合成失败时尝试本机 Breeze。') : cfg.engine === 'local'
           ? (cfg.localMode === 'breeze'
               ? ({ready:'Breeze 已就绪。', standby:'语音待机，使用时自动启动。', starting:'语音引擎正在启动。',
                  manual:'自动启动已关闭。', missing:'本机语音程序或模型文件不可用。', start_failed:'最近一次启动未成功。',
@@ -797,6 +800,8 @@ pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;paddin
       <label class="wide">服务地址<input type="text" id="baseUrl" value="${esc(cfg.baseUrl)}" placeholder="http://127.0.0.1:8139"></label>
       <label>默认音色 id<input type="text" id="voice" value="${esc(cfg.voice)}" placeholder="留空自动选择"></label>
       <label>ComfyUI 地址（可选，腾显存）<input type="text" id="comfyUrl" value="${esc(cfg.comfyUrl)}" placeholder="http://127.0.0.1:8188"></label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="edgeFirst" ${cfg.edgeFirst ? 'checked' : ''}>优先使用 Edge 晓晓，合成失败时切换本机 Breeze</label>
+      <small>仅在本机 Breeze 模式下生效。默认朗读文本会通过本机 5050 接口发往微软。指定本地音色、试听本地音色不联网。</small>
       <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="breezeAutoStart" ${cfg.breezeAutoStart ? 'checked' : ''}>Breeze 未运行时自动拉起</label>
     </div>
     <p class="hint">Breeze 模式会自动启动、必要时让 ComfyUI 卸载模型；OpenAI 兼容模式只请求服务，不尝试启动 Breeze。</p>
@@ -1070,6 +1075,7 @@ function readAll() {
     breezeExe: $('breezeExe').value.trim(),
     breezeModel: $('breezeModel').value.trim(),
     voicesDir: $('voicesDir').value.trim(),
+    edgeFirst: $('edgeFirst').checked,
     breezeAutoStart: $('breezeAutoStart').checked,
     breezeRepo: $('breezeRepo').value.trim(),
     breezeAssetPattern: $('breezeAssetPattern').value.trim(),
@@ -1137,6 +1143,7 @@ refreshDeploy();
         breezeExe: String(input.breezeExe || DEFAULTS.breezeExe),
         breezeModel: String(input.breezeModel || DEFAULTS.breezeModel),
         voicesDir: String(input.voicesDir || DEFAULTS.voicesDir),
+        ...(typeof input.edgeFirst==='boolean' ? {edgeFirst:input.edgeFirst} : {}),
         breezeAutoStart: input.breezeAutoStart !== false,
         breezeRepo: String(input.breezeRepo || DEFAULTS.breezeRepo),
         breezeAssetPattern: String(input.breezeAssetPattern || DEFAULTS.breezeAssetPattern),
@@ -1175,6 +1182,11 @@ refreshDeploy();
 
   ctx.web.api('/plugins/voice/test', async (_req, res) => {
     const cfg = await readCfg();
+    if (prefersEdge(cfg)) {
+      const online = await edgeReachable();
+      sendJson(res,200,{ok:true,engine:'cloud',model:'Edge TTS',online,baseUrl:edgeBase,voice:edgeVoice,breezeStatus:await breezeState(cfg)});
+      return;
+    }
     if (cfg.engine === 'local') {
       if (cfg.localMode === 'breeze') {
         if (!await healthy(cfg.baseUrl) && cfg.breezeAutoStart && isLoopback(cfg.baseUrl)) {

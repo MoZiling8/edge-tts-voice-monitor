@@ -29,6 +29,7 @@ export type LocalMode = 'breeze' | 'openai';
 export type PlayerMode = 'auto' | 'powershell' | 'afplay' | 'ffplay' | 'aplay' | 'none';
 
 export type Cfg = {
+  edgeFirst?: boolean;
   engine?: Engine;
   localMode?: LocalMode;
   baseUrl?: string;
@@ -55,6 +56,7 @@ export type Cfg = {
 };
 
 export type Resolved = {
+  edgeFirst: boolean;
   engine: Engine;
   localMode: LocalMode;
   baseUrl: string;
@@ -81,6 +83,7 @@ export type Resolved = {
 };
 
 export const DEFAULTS: Resolved = {
+  edgeFirst: false,
   engine: 'local',
   localMode: 'breeze',
   baseUrl: 'http://127.0.0.1:8139',
@@ -141,6 +144,7 @@ export function normalize(stored: Cfg | null): Resolved {
     ? String(s.player) as PlayerMode
     : DEFAULTS.player;
   return {
+    edgeFirst: s.edgeFirst === true,
     engine: s.engine === 'cloud' ? 'cloud' : 'local',
     localMode: s.localMode === 'openai' ? 'openai' : 'breeze',
     baseUrl: String(s.baseUrl || DEFAULTS.baseUrl).replace(/\/$/, ''),
@@ -563,7 +567,72 @@ export async function readError(res: Response, prefix: string) {
   return `${prefix}（HTTP ${res.status}）：${String(message).slice(0, 240)}`;
 }
 
-export async function synth(ctx: Context, cfg: Resolved, text: string, voice: string | undefined, signal: AbortSignal) {
+export const edgeBase = 'http://127.0.0.1:5050/v1';
+export const edgeVoice = 'zh-CN-XiaoxiaoNeural';
+export function prefersEdge(cfg: Resolved) {
+  return cfg.edgeFirst && cfg.engine === 'local' && cfg.localMode === 'breeze' && isLoopback(cfg.baseUrl);
+}
+export async function edgeReachable() {
+  try {
+    const res = await fetch(edgeBase + '/models', {redirect:'error', signal:AbortSignal.timeout(1800)});
+    const body = res.ok ? await res.json() as any : null;
+    return Array.isArray(body?.models) && body.models.some((m:any) => m?.id === 'tts-1');
+  } catch { return false; }
+}
+
+// Require the complete PCM file. A partial response must never reach QQ.
+function validEdgeWav(b: Buffer) {
+  if (!looksWav(b) || b.toString('ascii',8,12) !== 'WAVE' || b.readUInt32LE(4)+8 !== b.length) return false;
+  let align = 0;
+  for (let p=12; p+8<=b.length;) {
+    const id=b.toString('ascii',p,p+4), n=b.readUInt32LE(p+4), start=p+8;
+    if (start+n>b.length) return false;
+    if (id==='fmt ' && n>=16 && b.readUInt16LE(start)===1 && b.readUInt16LE(start+14)===16)
+      align = b.readUInt16LE(start+2)*2;
+    if (id==='data') {
+      if (!align || n<1024 || n%align) return false;
+      for (let i=start;i<start+n;i+=2) if (Math.abs(b.readInt16LE(i))>16) return true;
+      return false;
+    }
+    p=start+n+(n&1);
+  }
+  return false;
+}
+async function edgeSpeech(text: string, signal: AbortSignal) {
+  const res = await fetch(edgeBase + '/audio/speech', {
+    method:'POST',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(text.length>100?20000:10000)]),
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({model:'tts-1',input:text,voice:edgeVoice,response_format:'wav'}),
+  });
+  if (!res.ok) { await res.body?.cancel(); throw Error('Edge HTTP '+res.status); }
+  const bytes=Buffer.from(await res.arrayBuffer());
+  if (!validEdgeWav(bytes)) throw Error('Edge 音频无效');
+  const target:Target={kind:'cloud',base:edgeBase,key:'',model:'tts-1',name:'Edge TTS'};
+  return {bytes,started:false,voice:edgeVoice,target};
+}
+
+// Only synthesis can fall back. Playback, persistence and delivery are never retried here.
+export async function synth(ctx: Context, cfg: Resolved, text: string, voice: string | undefined,
+  signal: AbortSignal, route: 'auto'|'edge'|'local' = 'auto') {
+  signal.throwIfAborted();
+  const auto = prefersEdge(cfg);
+  const useEdge = route==='edge' || (route==='auto' && auto && (!voice || voice==='default' || voice===edgeVoice));
+  if (!useEdge) return synthConfigured(ctx,cfg,text,voice,signal);
+  const start=Date.now();
+  try {
+    const audio=await edgeSpeech(text,signal);
+    signal.throwIfAborted();
+    return {...audio,timing:{edgeMs:Date.now()-start, fallback:false}};
+  } catch (err) {
+    signal.throwIfAborted();
+    if (!auto) throw err;
+    const edgeMs=Date.now()-start;
+    const audio=await synthConfigured(ctx,cfg,text,undefined,signal);
+    return {...audio,timing:{...audio.timing,edgeMs,fallback:true}};
+  }
+}
+
+async function synthConfigured(ctx: Context, cfg: Resolved, text: string, voice: string | undefined, signal: AbortSignal) {
   const t = targetOf(ctx, cfg);
   if (t.kind === 'local') {
     const breeze = cfg.localMode === 'breeze';
