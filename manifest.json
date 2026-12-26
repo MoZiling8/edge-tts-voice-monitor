@@ -1,6 +1,6 @@
 {
   "module": "edge-tts-voice-monitor",
-  "version": "2026.12.27.7",
+  "version": "2026.12.27.8",
   "files": [
     {
       "source": "voice-idle-watch.ps1",
@@ -139,12 +139,13 @@
       "path": "plugins/voice/shared.ts",
       "create": false,
       "accept": [
+        "fbf2b0d7f90a9cd741d7cfe3fdd166f69391c49a5af476fdc2386470d80aab29",
         "d1b30ef384d64b9afb8585a117f009089eced91eef7b9790e643ab60bb0b87b0",
         "ba4626646346a9bbd10c4d47bb14fe99d11437b068f6728d3f8d04738d729feb",
         "3e20f709bda86eefaea2ada1e0458a7eec992ad57b53b019ef1a6744b4c7fd1d"
       ],
       "optionalBase": "plugins/voice/shared.ts",
-      "sha256": "d1b30ef384d64b9afb8585a117f009089eced91eef7b9790e643ab60bb0b87b0"
+      "sha256": "fbf2b0d7f90a9cd741d7cfe3fdd166f69391c49a5af476fdc2386470d80aab29"
     },
     {
       "source": "voice-index.ts",
@@ -156,6 +157,17 @@
       ],
       "create": false,
       "optionalBase": "plugins/voice/shared.ts"
+    },
+    {
+      "source": "voice-speak.ts",
+      "path": "plugins/voice/sub/speak/index.ts",
+      "sha256": "72908b5a737fadfe567af6d3cf14be624fb663eb0d3fdabfb8c26a074506390b",
+      "accept": [
+        "72908b5a737fadfe567af6d3cf14be624fb663eb0d3fdabfb8c26a074506390b",
+        "4321badfa8156c4cd5babf338d350d501713ce52eebe5a1d04e9d5fc3e8894af"
+      ],
+      "create": false,
+      "optionalBase": "plugins/voice/sub/speak/index.ts"
     }
   ]
 }

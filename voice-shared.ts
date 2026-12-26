@@ -345,9 +345,14 @@ export async function breezeState(cfg: Resolved) {
   return 'standby';
 }
 
-async function bootBreeze(cfg: Resolved, key: string) {
+// Overlap the binary check with resource admission, never the actual model load.
+async function fastVersion(cfg: Resolved) {
+  if (!WIN || !cfg.breezeAutoStart || !isLoopback(cfg.baseUrl) || breezeOwners.has(breezeOwnerKey(cfg))) return false;
+  return await sha256File(cfg.breezeExe).catch(() => '') === fastBuild;
+}
+async function bootBreeze(cfg: Resolved, key: string, build?: Promise<boolean>) {
   if (!breezeOwners.has(key)) {
-    const fast = WIN && await sha256File(cfg.breezeExe).catch(() => '') === fastBuild;
+    const fast = await (build ?? fastVersion(cfg));
     await freeComfy(cfg.comfyUrl);
     if (await healthy(cfg.baseUrl)) return true;
     if (!breezeOwners.has(key)) spawnBreeze(cfg, fast);
@@ -360,7 +365,7 @@ async function bootBreeze(cfg: Resolved, key: string) {
   return false;
 }
 
-export async function ensureBreeze(cfg: Resolved, signal: AbortSignal) {
+export async function ensureBreeze(cfg: Resolved, signal: AbortSignal, build?: Promise<boolean>) {
   signal.throwIfAborted();
   const state = await probeBreeze(cfg);
   if (state === 'ready') return { ready: true, started: false };
@@ -370,7 +375,7 @@ export async function ensureBreeze(cfg: Resolved, signal: AbortSignal) {
   let job = booting.get(key);
   const started = !job && !breezeOwners.has(key);
   if (!job) {
-    job = bootBreeze(cfg, key).catch(() => false).then(ok => {
+    job = bootBreeze(cfg, key, build).catch(() => false).then(ok => {
       if (ok) failed.delete(key); else failed.add(key);
       booting.delete(key);
       return ok;
@@ -562,12 +567,16 @@ export async function synth(ctx: Context, cfg: Resolved, text: string, voice: st
   const t = targetOf(ctx, cfg);
   if (t.kind === 'local') {
     const breeze = cfg.localMode === 'breeze';
+    const begin = Date.now();
+    const build = breeze ? fastVersion(cfg) : undefined;
     const release = breeze && isLoopback(cfg.baseUrl) ? await gpuLease('voice', signal) : undefined;
     try {
-      const boot = breeze ? await ensureBreeze(cfg, signal) : { ready: await openAIReachable(cfg.baseUrl), started: false };
+      const admitted = Date.now();
+      const boot = breeze ? await ensureBreeze(cfg, signal, build) : { ready: await openAIReachable(cfg.baseUrl), started: false };
       if (!boot.ready) throw new Error(breeze
         ? 'Breeze 没起来（可能显卡被占用，或自动启动已关闭），这句先说文字。'
         : '本机 OpenAI 兼容语音服务没连上，检查地址和服务状态。');
+      const online = Date.now();
       const chosen = voice || cfg.voice;
       if (!chosen) throw new Error('还没有默认音色，先到设置页的音色库里选一个。');
       const res = await requestSpeech(t, text, chosen, signal);
@@ -577,6 +586,7 @@ export async function synth(ctx: Context, cfg: Resolved, text: string, voice: st
       const rate = Number(res.headers.get('x-sample-rate') || 24_000);
       return {
         bytes: loudenWav(normalizeWav(audioFrom(bytes, String(res.headers.get('content-type') || ''), rate))),
+        timing: { resourceMs: admitted-begin, bootMs: online-admitted, synthesisMs: Date.now()-online },
         started: boot.started, voice: chosen, target: t,
       };
     } finally { release?.(); }
