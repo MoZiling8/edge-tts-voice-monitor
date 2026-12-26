@@ -3,7 +3,7 @@ import { gpuLease } from './gpu-lease.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Context } from '../../core/context.ts';
@@ -273,14 +273,15 @@ const processMatchesOwner = (info: ProcessInfo, owner: BreezeOwner) => {
     && new RegExp(`--port(?:=|\\s+)${owner.port}(?:\\s|$)`).test(command);
 };
 
-export function spawnBreeze(cfg: Resolved) {
+export function spawnBreeze(cfg: Resolved, fast = false) {
   const port = portOf(cfg.baseUrl);
   if (!port) throw new Error('本机 Breeze 地址缺少端口，无法启动。');
   const host = hostOf(cfg.baseUrl);
   const child = spawn(cfg.breezeExe, [cfg.breezeModel, '--host', host, '--port', String(port),
-    '--voices-dir', cfg.voicesDir, '--ws-port', '-1'], {
+    '--voices-dir', cfg.voicesDir, '--ws-port', '-1', ...(fast ? ['--no-warmup'] : [])], {
     detached: true, windowsHide: true, stdio: 'ignore',
   });
+  child.once('error', () => { if (breezeOwners.get(breezeOwnerKey(cfg))?.child === child) breezeOwners.delete(breezeOwnerKey(cfg)); });
   if (!child.pid) throw new Error('Breeze 启动后没有拿到进程号。');
   const key = breezeOwnerKey(cfg);
   const owner: BreezeOwner = {
@@ -310,21 +311,79 @@ export async function openAIReachable(base: string) {
   }
 }
 
-export async function ensureBreeze(cfg: Resolved, signal: AbortSignal) {
-  if (await healthy(cfg.baseUrl)) return { ready: true, started: false };
-  if (!cfg.breezeAutoStart || !isLoopback(cfg.baseUrl)) return { ready: false, started: false };
-  await freeComfy(cfg.comfyUrl);
+// Only the tested Windows Vulkan build skips its throwaway first utterance.
+const fastBuild = 'fb203abd0d6e33e29b50156937f3b85ea5154a52611c8cb88e1b041ba7d7403f';
+const booting = new Map<string, Promise<boolean>>();
+const failed = new Set<string>();
+
+async function probeBreeze(cfg: Resolved) {
   try {
-    spawnBreeze(cfg);
-  } catch {
-    return { ready: false, started: false };
+    const res = await fetch(rootBase(cfg.baseUrl) + '/health', { signal: AbortSignal.timeout(3000), redirect: 'error' });
+    await res.body?.cancel();
+    if (res.ok) { failed.delete(breezeOwnerKey(cfg)); return 'ready'; }
+  } catch (err: any) {
+    const cause = err?.cause;
+    if (cause?.code === 'ECONNREFUSED' && (!cause.errors || cause.errors.every((e:any)=>e.code === 'ECONNREFUSED'))) return 'closed';
   }
-  for (let i = 0; i < 45; i++) {
-    if (signal.aborted) throw new Error('已取消');
-    await sleep(2000);
-    if (await healthy(cfg.baseUrl)) return { ready: true, started: true };
+  return 'unknown';
+}
+
+export async function breezeState(cfg: Resolved) {
+  const key = breezeOwnerKey(cfg);
+  const state = await probeBreeze(cfg);
+  if (state === 'ready') return 'ready';
+  if (!isLoopback(cfg.baseUrl)) return 'unknown';
+  if (booting.has(key)) return 'starting';
+  if (failed.has(key)) return 'start_failed';
+  if (state !== 'closed' || breezeOwners.has(key)) return 'unknown';
+  if (!cfg.breezeAutoStart) return 'manual';
+  if (!cfg.baseUrl.startsWith('http://') || !portOf(cfg.baseUrl)) return 'unknown';
+  for (const file of [cfg.breezeExe, cfg.breezeModel]) {
+    const info = await stat(file).catch(() => null);
+    if (!info?.isFile() || !info.size) return 'missing';
   }
-  return { ready: false, started: true };
+  return 'standby';
+}
+
+async function bootBreeze(cfg: Resolved, key: string) {
+  if (!breezeOwners.has(key)) {
+    const fast = WIN && await sha256File(cfg.breezeExe).catch(() => '') === fastBuild;
+    await freeComfy(cfg.comfyUrl);
+    if (await healthy(cfg.baseUrl)) return true;
+    if (!breezeOwners.has(key)) spawnBreeze(cfg, fast);
+  }
+  const deadline = Date.now() + 120000;
+  while (Date.now() < deadline && breezeOwners.has(key)) {
+    await sleep(400);
+    if (await healthy(cfg.baseUrl, 1500)) return true;
+  }
+  return false;
+}
+
+export async function ensureBreeze(cfg: Resolved, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const state = await probeBreeze(cfg);
+  if (state === 'ready') return { ready: true, started: false };
+  const key = breezeOwnerKey(cfg);
+  if (!cfg.breezeAutoStart || !isLoopback(cfg.baseUrl) || (state !== 'closed' && !booting.has(key))) return { ready: false, started: false };
+  signal.throwIfAborted();
+  let job = booting.get(key);
+  const started = !job && !breezeOwners.has(key);
+  if (!job) {
+    job = bootBreeze(cfg, key).catch(() => false).then(ok => {
+      if (ok) failed.delete(key); else failed.add(key);
+      booting.delete(key);
+      return ok;
+    });
+    booting.set(key, job);
+  }
+  // Cancelling a waiter must not cancel another request sharing this start.
+  const ready = await new Promise<boolean>((resolve, reject) => {
+    const cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    job.then(ok => { signal.removeEventListener('abort', cancel); resolve(ok); });
+  });
+  return { ready, started };
 }
 
 function playerCommand(cfg?: Resolved) {
