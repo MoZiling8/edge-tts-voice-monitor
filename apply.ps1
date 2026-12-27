@@ -45,6 +45,7 @@ foreach($e in $m.files){
    continue
  }
  $old=Digest $dst
+ if(!$Restore -and $e.preserve -contains $old){$skipped++;Write-Output "Preserved customized file: $path";continue}
  $wanted=$e.sha256
  if($VerifyOnly){
    if($old -ne $wanted){throw "Verification failed: $path"}

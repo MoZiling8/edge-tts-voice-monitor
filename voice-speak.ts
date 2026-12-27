@@ -1,7 +1,7 @@
 /*! 说话子插件：本机 Breeze / 本机 OpenAI 兼容 / 网络 TTS 合成 + 音色库 + 本机扬声器播放。 */
 
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Context } from '../../../../core/context.ts';
 import {
@@ -9,6 +9,19 @@ import {
   esc, healthy, isLoopback, prefersEdge, edgeVoice, edgeBase, edgeReachable, breezeState, type Library, looksWav, loudenWav, normalize, normalizeWav, pcmToWav, PLUGIN_ROOT, type Resolved,
   saveVoice, speakFile, stamp, synth, type Target, targetOf, VOICE_NAME, type VoiceRow,
 } from '../../shared.ts';
+
+export async function pruneQQAudio(dir: string, now = Date.now()) {
+  const root = await lstat(dir);
+  if (!root.isDirectory() || root.isSymbolicLink()) return;
+  for (const entry of await readdir(dir, {withFileTypes:true})) {
+    if (!entry.isFile() || !/^qq-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-[a-z0-9]{4}\.wav$/.test(entry.name)) continue;
+    const file = join(dir, entry.name);
+    try {
+      const info = await lstat(file);
+      if (info.isFile() && info.nlink === 1 && now - info.mtimeMs > 7 * 86400000) await unlink(file);
+    } catch { /* cache cleanup must not change delivery status */ }
+  }
+}
 
 const ROOT = join(PLUGIN_ROOT, 'sub', 'speak', 'data', 'wav');
 
@@ -247,15 +260,16 @@ export function apply(ctx: Context) {
         const id = createHash('sha256').update(bytes).digest('hex');
         const incoming = (session as any).external_message_id;
         const action = session.channel === 'qq' && incoming && session.sender === String(args.userId)
-          ? createHash('sha256').update(JSON.stringify([session.id,incoming,args.userId,text,voice])).digest('hex').slice(0,32)
+          ? createHash('sha256').update(JSON.stringify([session.id,incoming,String(args.userId),text.normalize("NFC")])).digest('hex').slice(0,32)
           : id.slice(0,16);
         const receipt = await qq.sendMedia({
           sessionId: session.id,
           userId: String(args.userId),
-          actionId: String(args.actionId || `voice-${action}`),
+          actionId: session.channel === "qq" && incoming && session.sender === String(args.userId) ? "voice-"+action : String(args.actionId || `voice-${action}`),
           personaId: session.personaId,
           parts: [{ type: 'voice', id, mime: 'audio/wav', base64: bytes.toString('base64') }],
         }, { signal });
+        if (receipt?.confirmed) await pruneQQAudio(ROOT).catch(() => {});
         const timing = { ...('timing' in output ? output.timing : {}), audioMs:generated-begin, deliveryMs:Date.now()-generated };
         return { ...receipt, file, bytes: bytes.length, engine: target.kind, model: target.name, engineStarted: started, voice, text, timing };
       } catch (e: any) {

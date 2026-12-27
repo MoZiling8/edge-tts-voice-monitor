@@ -1,6 +1,6 @@
 {
   "module": "edge-tts-voice-monitor",
-  "version": "2026.12.27.9",
+  "version": "2026.12.27.10",
   "files": [
     {
       "source": "voice-idle-watch.ps1",
@@ -42,7 +42,10 @@
         "d218381afe3b93328b18f01d02e91b46e702a591dbe84a4b415070aea75ed363",
         "e4565dc60cd118f1b0a8aebee4d429992b805e8e80220c6ee8d848a286ce6146"
       ],
-      "create": true
+      "create": true,
+      "preserve": [
+        "31234bd8943260f528a73da8639b8f3f34102991156ebac38cdfa136c793e409"
+      ]
     },
     {
       "source": "停止语音引擎.bat",
@@ -100,7 +103,11 @@
         "dbc990ee6577d3eac46b4b4d4f20fbdbbcae9ec6eb14c123bed838e520b82e6f"
       ],
       "create": true,
-      "sha256": "401583aaa6b755eedb9b79cdc50bf5913284a0f10fd3694b6a3e9d5f99265bc3"
+      "sha256": "401583aaa6b755eedb9b79cdc50bf5913284a0f10fd3694b6a3e9d5f99265bc3",
+      "preserve": [
+        "90471f161ae26bb5f0f34ce3d26aa5cd2f59e587c929bd4a21b0a6712938a4d8",
+        "95ecbdb57f0ae3462e5f4f8b286b384f54673dbff255c3195dc3d80a7a9ac86b"
+      ]
     },
     {
       "source": "卸载鲸鱼守护.bat",
@@ -122,7 +129,11 @@
         "6c75614bbdfc6d1d13d0201911c432574c400c5ce7d56075b3d59f975035be52"
       ],
       "create": true,
-      "sha256": "001c84bf63c10e8e6bef0cf67e98362b6d27478c3c3a984dc4ee170a1e73cd4e"
+      "sha256": "001c84bf63c10e8e6bef0cf67e98362b6d27478c3c3a984dc4ee170a1e73cd4e",
+      "preserve": [
+        "3a1c2933f1e5996039136c0833b9604e558acfbd48ab4b477886e376fc60b7e9",
+        "e18976dfecdb9b50fd20429e829f8e1b7b3aa7eb3fd8b15ba7ecd82baef5c979"
+      ]
     },
     {
       "source": "gpu-lease.ts",
@@ -163,8 +174,9 @@
     {
       "source": "voice-speak.ts",
       "path": "plugins/voice/sub/speak/index.ts",
-      "sha256": "5366c30de3aa8bf43a8e893ac364efc63a72ca09e00220291affc15b0ed3a038",
+      "sha256": "3b4e927ba1fa0cc4a4df7929d60b6826f6449562b8b93388ebb6085edb922416",
       "accept": [
+        "3b4e927ba1fa0cc4a4df7929d60b6826f6449562b8b93388ebb6085edb922416",
         "5366c30de3aa8bf43a8e893ac364efc63a72ca09e00220291affc15b0ed3a038",
         "72908b5a737fadfe567af6d3cf14be624fb663eb0d3fdabfb8c26a074506390b",
         "4321badfa8156c4cd5babf338d350d501713ce52eebe5a1d04e9d5fc3e8894af"
