@@ -1,5 +1,22 @@
 # 语音与 WhaleLife 守护
 
+## 2027.1.1.3 莉莉三级语音
+
+启用本机 Breeze 配置和 Edge 优先，并另备本地运行资源后，默认先用 Edge 晓晓。短句最多等待 6 秒，合成失败按需启动 ZipVoice，内存不足、CPU 持续繁忙、并发占用或推理失败时尝试绿豆。每次新请求重新尝试 Edge。ZipVoice 出错后退避 30 秒，空闲 90 秒退出。指定本地或指定 Breeze 音色仍走原本地路径。发送失败不换引擎重发。自查区分进程、文件状态与试播结果。
+
+[下载八模块合集](https://github.com/MoZiling8/whalelife-monitor/raw/zip/dist-whalelife-suite.zip)。语音包配套更新核心包后重启鲸鱼。未安装本地资源时继续使用原备用路径。
+
+### 可选的本地运行资源
+
+仅使用自己有权使用且信任的本地资源。包内不附模型权重、参考音、第三方运行库或个人配置。Windows 上需要 Python 3.13、NumPy、FFmpeg 和 Node 24。先应用语音补丁。准备一个资源目录，包含以下内容。
+
+- sh1/sherpa_onnx 目录，使用匹配 Python 架构的 sherpa-onnx 1.13.8。
+- sherpa-onnx-zipvoice-distill-int8-zh-en-emilia 目录，含 encoder.int8.onnx、decoder.int8.onnx、lexicon.txt、tokens.txt 和 espeak-ng-data。另在资源目录根部放 vocos_24khz.onnx。
+- tune1/b.wav 使用 24 kHz 单声道 PCM16，参考台词为「要不要一起去散散步？」。tune1/lily.mjs 可使用随包的 lily.mjs。tune1/web 下需要绿豆的 js/engine.js、g2p.wasm、lvdou.wasm、models/g2p.zg2u 和 models/lvdou.lvd。
+
+运行 `./install-lily.ps1 -Root D:\whalelife -Lab 资源目录`。安装器不覆盖已有资源。重启鲸鱼后，在鲸鱼根目录运行 `node 补丁目录/test-lily.mjs --idle` 交叉测试，投递使用模拟回执。停用三级模式可将 plugins/voice/data/lily/runtime.json 重命名为 runtime.disabled 后重启。资源独立保存，卸载补丁不会删除它们。
+
+
 ## 2026.12.27.10 QQ 语音投递修复
 
 推荐同时更新核心和语音包，或使用八模块合集。定时、等待与群聊转发指令不会触发私聊即时朗读。需要本地合成时请单独发送「给我发条语音说“你好”，只在本地合成」。语音工具对同一消息的相同内容去重，只有确认送达才静默。成功投递后清理七天前自动生成的 QQ 语音缓存。安装器保留已识别的定制守护脚本，其他未知版本仍会中止。

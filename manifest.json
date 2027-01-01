@@ -1,6 +1,6 @@
 {
   "module": "edge-tts-voice-monitor",
-  "version": "2026.12.27.10",
+  "version": "2027.1.1.3",
   "files": [
     {
       "source": "voice-idle-watch.ps1",
@@ -150,6 +150,7 @@
       "path": "plugins/voice/shared.ts",
       "create": false,
       "accept": [
+        "86105ebfb72dd0d020ab7d889c75f0d2f2fbec90980d911ca48b974887cfec4f",
         "b411e2319709dda756d24cdbd3c25d8c35f4834d03e0d5b6b5b308030bbd3b4e",
         "fbf2b0d7f90a9cd741d7cfe3fdd166f69391c49a5af476fdc2386470d80aab29",
         "d1b30ef384d64b9afb8585a117f009089eced91eef7b9790e643ab60bb0b87b0",
@@ -157,13 +158,14 @@
         "3e20f709bda86eefaea2ada1e0458a7eec992ad57b53b019ef1a6744b4c7fd1d"
       ],
       "optionalBase": "plugins/voice/shared.ts",
-      "sha256": "b411e2319709dda756d24cdbd3c25d8c35f4834d03e0d5b6b5b308030bbd3b4e"
+      "sha256": "86105ebfb72dd0d020ab7d889c75f0d2f2fbec90980d911ca48b974887cfec4f"
     },
     {
       "source": "voice-index.ts",
       "path": "plugins/voice/index.ts",
-      "sha256": "b5ece2aeeffc2005ff0981a27e7b8226fcd44eb3d8c370f2f3ff37be1a4a0aa6",
+      "sha256": "6490cc8ce0cdf255a9214c2b7a090c84a549698d35072deaaf88d01f19fdd603",
       "accept": [
+        "6490cc8ce0cdf255a9214c2b7a090c84a549698d35072deaaf88d01f19fdd603",
         "b5ece2aeeffc2005ff0981a27e7b8226fcd44eb3d8c370f2f3ff37be1a4a0aa6",
         "1e4b1e76ccc4f60faa76399672086e47ff4e27be5f45f456ec66f3f5a82a9f80",
         "201b82aa2cf3ab225ec555f6cbc2feab0ba79993c11dd2cd197c73bafc73b2b3"
@@ -174,8 +176,9 @@
     {
       "source": "voice-speak.ts",
       "path": "plugins/voice/sub/speak/index.ts",
-      "sha256": "3b4e927ba1fa0cc4a4df7929d60b6826f6449562b8b93388ebb6085edb922416",
+      "sha256": "086e193de670f863c80f48d70839f345fc5b14d15b3a7625faf6e039c4bbb43e",
       "accept": [
+        "086e193de670f863c80f48d70839f345fc5b14d15b3a7625faf6e039c4bbb43e",
         "3b4e927ba1fa0cc4a4df7929d60b6826f6449562b8b93388ebb6085edb922416",
         "5366c30de3aa8bf43a8e893ac364efc63a72ca09e00220291affc15b0ed3a038",
         "72908b5a737fadfe567af6d3cf14be624fb663eb0d3fdabfb8c26a074506390b",
@@ -183,6 +186,26 @@
       ],
       "create": false,
       "optionalBase": "plugins/voice/sub/speak/index.ts"
+    },
+    {
+      "source": "local-voice.ts",
+      "path": "plugins/voice/local-voice.ts",
+      "create": true,
+      "optionalBase": "plugins/voice/shared.ts",
+      "sha256": "c472c1ca494419c680cf5c6c42b0ba8c4d95cdbe249b184b2c32fe0c0e78986a",
+      "accept": [
+        "c472c1ca494419c680cf5c6c42b0ba8c4d95cdbe249b184b2c32fe0c0e78986a"
+      ]
+    },
+    {
+      "source": "zip-worker.py",
+      "path": "plugins/voice/zip-worker.py",
+      "create": true,
+      "optionalBase": "plugins/voice/shared.ts",
+      "sha256": "b4b77f6ca509c4080bec5f25bbb3829f69ba33e33339100b6976d6dae02f8cea",
+      "accept": [
+        "b4b77f6ca509c4080bec5f25bbb3829f69ba33e33339100b6976d6dae02f8cea"
+      ]
     }
   ]
 }
