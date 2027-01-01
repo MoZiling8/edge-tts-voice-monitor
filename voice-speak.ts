@@ -1,3 +1,4 @@
+import {tierState} from '../../local-voice.ts';
 /*! 说话子插件：本机 Breeze / 本机 OpenAI 兼容 / 网络 TTS 合成 + 音色库 + 本机扬声器播放。 */
 
 import { createHash } from 'node:crypto';
@@ -116,7 +117,7 @@ async function libraryView(ctx: Context, cfg: Resolved, signal?: AbortSignal): P
         ? { list: true, design: true, clone: true, delete: true, add: false }
         : { list: true, design: false, clone: found !== null, delete: found !== null, add: false },
       voices,
-      note: prefersEdge(cfg) ? "默认 Edge 晓晓。以下是本地备用音色库。" : breeze
+      note: prefersEdge(cfg) ? "默认 Edge 晓晓。以下是手动指定的本地音色库。" : breeze
         ? (online ? 'Breeze 已就绪。' : (cfg.breezeAutoStart ? 'Breeze 还没起，生成时会自动拉起；也可以点“测试连接”手动启动。' : 'Breeze 还没起，自动启动已关闭。'))
         : (online ? '本机 OpenAI 兼容服务已连通。' : '本机 OpenAI 兼容服务连不上，检查地址和服务状态。') +
           (found === null ? ' 这个服务没有 /v1/voices 接口，音色 id 直接填服务里已有的。' : ''),
@@ -771,7 +772,7 @@ focusVoiceGen();
     const cfg = await readCfg();
     if (prefersEdge(cfg)) {
       const online = await edgeReachable();
-      sendJson(res,200,{ok:true,engine:'cloud',model:'Edge TTS',online,baseUrl:edgeBase,voice:edgeVoice,breezeStatus:await breezeState(cfg)});
+      sendJson(res,200,{ok:true,engine:'cloud',model:'Edge TTS',online,baseUrl:edgeBase,voice:edgeVoice,localTiers:tierState(),breezeStatus:await breezeState(cfg)});
       return;
     }
     if (cfg.engine === 'local') {

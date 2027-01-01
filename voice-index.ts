@@ -1,3 +1,4 @@
+import {tierState,closeZip} from './local-voice.ts';
 /*! 语音模块：只负责语音模型接入与共享配置；说话与唱歌都作为子插件。 */
 
 import { spawn } from 'node:child_process';
@@ -15,6 +16,7 @@ import {
 } from './shared.ts';
 
 export function apply(ctx: Context) {
+  ctx.signal?.addEventListener('abort',closeZip,{once:true});
   const readCfg = async (): Promise<Resolved> => {
     try {
       return normalize((await ctx.config.read()) as Cfg | null);
@@ -81,7 +83,7 @@ export function apply(ctx: Context) {
       }
       const edgeOnline = await primary;
       return {
-        ...(primary ? {edgeFirst:true, edgeOnline, breezeStatus:state, fallbackVoice:cfg.voice} : {}),
+        ...(primary ? {edgeFirst:true, edgeOnline, breezeStatus:state, localTiers:tierState(),fallbackVoice:tierState()?'ZipVoice / 绿豆':cfg.voice} : {}),
         status: edgeOnline ? 'ready' : state ?? (online ? 'ready' : 'stopped'),
         engine: primary ? 'cloud' : cfg.engine,
         model: primary ? 'Edge TTS' : info.model,
@@ -91,7 +93,7 @@ export function apply(ctx: Context) {
           speak: ctx.tools.list().some((t: any) => t?.function?.name === 'say_out_loud'),
           sing: ctx.tools.list().some((t: any) => t?.function?.name === 'voice_sing'),
         },
-        note: primary ? (edgeOnline ? 'Edge 接口可连接，未实测合成。Breeze 按需备用。' : 'Edge 接口未确认可用，合成失败时尝试本机 Breeze。') : cfg.engine === 'local'
+        note: primary && tierState() ? '优先 Edge，合成失败尝试 ZipVoice，忙碌或资源不足时用绿豆。Breeze 保留手动调用。未试播。' : primary ? (edgeOnline ? 'Edge 接口可连接，未实测合成。Breeze 按需备用。' : 'Edge 接口未确认可用，合成失败时尝试本机 Breeze。') : cfg.engine === 'local'
           ? (cfg.localMode === 'breeze'
               ? ({ready:'Breeze 已就绪。', standby:'语音待机，使用时自动启动。', starting:'语音引擎正在启动。',
                  manual:'自动启动已关闭。', missing:'本机语音程序或模型文件不可用。', start_failed:'最近一次启动未成功。',
@@ -800,7 +802,7 @@ pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;paddin
       <label class="wide">服务地址<input type="text" id="baseUrl" value="${esc(cfg.baseUrl)}" placeholder="http://127.0.0.1:8139"></label>
       <label>默认音色 id<input type="text" id="voice" value="${esc(cfg.voice)}" placeholder="留空自动选择"></label>
       <label>ComfyUI 地址（可选，腾显存）<input type="text" id="comfyUrl" value="${esc(cfg.comfyUrl)}" placeholder="http://127.0.0.1:8188"></label>
-      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="edgeFirst" ${cfg.edgeFirst ? 'checked' : ''}>优先使用 Edge 晓晓，合成失败时切换本机 Breeze</label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="edgeFirst" ${cfg.edgeFirst ? 'checked' : ''}>优先使用 Edge 晓晓，合成失败时切换本机${tierState()?' ZipVoice / 绿豆':' Breeze'}</label>
       <small>仅在本机 Breeze 模式下生效。默认朗读文本会通过本机 5050 接口发往微软。指定本地音色、试听本地音色不联网。</small>
       <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="breezeAutoStart" ${cfg.breezeAutoStart ? 'checked' : ''}>Breeze 未运行时自动拉起</label>
     </div>

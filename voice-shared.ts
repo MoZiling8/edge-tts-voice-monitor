@@ -1,3 +1,4 @@
+import {tierState,localSpeech} from './local-voice.ts';
 /*! 语音模块共享配置与基础工具：主插件、内置说话子插件、内置唱歌子插件共用路径约定。 */
 import { gpuLease } from './gpu-lease.ts';
 import { spawn } from 'node:child_process';
@@ -600,7 +601,7 @@ function validEdgeWav(b: Buffer) {
 }
 async function edgeSpeech(text: string, signal: AbortSignal) {
   const res = await fetch(edgeBase + '/audio/speech', {
-    method:'POST',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(text.length>100?20000:10000)]),
+    method:'POST',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(text.length>100?20000:text.length<=60 && tierState()?6000:10000)]),
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({model:'tts-1',input:text,voice:edgeVoice,response_format:'wav'}),
   });
@@ -627,6 +628,11 @@ export async function synth(ctx: Context, cfg: Resolved, text: string, voice: st
     signal.throwIfAborted();
     if (!auto) throw err;
     const edgeMs=Date.now()-start;
+    if(tierState()){
+      const {bytes,started,name,reason,localMs}=await localSpeech(text,signal,validEdgeWav);
+      const target:Target={kind:'local',base:'',key:'',model:name,name};
+      return {bytes,started,voice:name,target,timing:{edgeMs,fallback:true,localMs,reason}};
+    }
     const audio=await synthConfigured(ctx,cfg,text,undefined,signal);
     return {...audio,timing:{...audio.timing,edgeMs,fallback:true}};
   }
